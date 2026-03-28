@@ -1,0 +1,14 @@
+# Credentials & secrets
+credentials.json
+config/token.json
+config/settings.py
+
+# Cache & output
+output/
+logs/
+__pycache__/
+*.pyc
+.env
+
+# Claude
+.claude/
