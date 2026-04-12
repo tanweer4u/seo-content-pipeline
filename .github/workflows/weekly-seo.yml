@@ -1,0 +1,100 @@
+name: Weekly SEO Article Pipeline
+
+on:
+  schedule:
+    - cron: "0 9 * * 1"   # Every Monday at 9:00 AM UTC
+  workflow_dispatch:       # Also allows manual trigger from GitHub UI
+
+jobs:
+  run-pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip dependencies
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-${{ hashFiles('requirements.txt') }}
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Install Playwright Chromium
+        run: playwright install chromium --with-deps
+
+      - name: Write credentials from secrets
+        run: |
+          echo "${{ secrets.GOOGLE_CREDENTIALS_JSON }}" | base64 -d > credentials.json
+          mkdir -p config
+          echo "${{ secrets.GOOGLE_TOKEN_JSON }}" | base64 -d > config/token.json
+          cat > config/settings.py << 'EOF'
+          """Auto-generated settings from GitHub Actions secrets."""
+          import os
+
+          WEBSITE_URL = "https://www.thrillophilia.com"
+          BLOG_URL    = "https://www.thrillophilia.com/blog"
+
+          GOOGLE_SHEETS_ID      = os.environ["GOOGLE_SHEETS_ID"]
+          GOOGLE_DOCS_FOLDER_ID = os.environ["GOOGLE_DOCS_FOLDER_ID"]
+
+          BRAND_PREFERENCES = {
+              "tone": "inspiring, adventurous, and practical",
+              "audience": ["budget travelers", "solo travelers", "travel bloggers", "digital nomads"],
+              "products": ["travel guides", "destination itineraries", "travel gear recommendations"],
+              "goals": ["grow organic traffic", "build email list", "affiliate revenue"],
+              "niche": "travel",
+              "usp": "practical travel advice with real on-the-ground experience",
+          }
+
+          MIN_WORD_COUNT      = 1800
+          TARGET_WORD_COUNT   = 2300
+          MAX_SERP_RESULTS    = 10
+          MAX_YOUTUBE_RESULTS = 15
+          MAX_REDDIT_POSTS    = 20
+
+          SERPAPI_KEY          = os.environ["SERPAPI_KEY"]
+          UNSPLASH_ACCESS_KEY  = os.environ["UNSPLASH_ACCESS_KEY"]
+          CLAUDE_MODEL         = "claude-sonnet-4-6"
+
+          GOOGLE_SCOPES = [
+              "https://www.googleapis.com/auth/spreadsheets",
+              "https://www.googleapis.com/auth/documents",
+              "https://www.googleapis.com/auth/drive",
+          ]
+
+          BASE_DIR         = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+          CREDENTIALS_PATH = os.path.join(BASE_DIR, "credentials.json")
+          TOKEN_PATH       = os.path.join(BASE_DIR, "config", "token.json")
+          OUTPUT_DIR       = os.path.join(BASE_DIR, "output")
+          LOG_DIR          = os.path.join(BASE_DIR, "logs")
+          EOF
+
+      - name: Create output and logs directories
+        run: mkdir -p output logs
+
+      - name: Run SEO pipeline
+        env:
+          ANTHROPIC_API_KEY:    ${{ secrets.ANTHROPIC_API_KEY }}
+          SERPAPI_KEY:          ${{ secrets.SERPAPI_KEY }}
+          UNSPLASH_ACCESS_KEY:  ${{ secrets.UNSPLASH_ACCESS_KEY }}
+          GOOGLE_SHEETS_ID:     ${{ secrets.GOOGLE_SHEETS_ID }}
+          GOOGLE_DOCS_FOLDER_ID: ${{ secrets.GOOGLE_DOCS_FOLDER_ID }}
+          PYTHONIOENCODING:     utf-8
+        run: python main.py --skip-phase1
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-logs
+          path: logs/
+          retention-days: 7
